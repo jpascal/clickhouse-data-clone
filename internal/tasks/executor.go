@@ -48,6 +48,7 @@ func Execute(ctx context.Context) error {
 	if err != nil {
 		return errors.Wrap(err, "source.tables")
 	}
+	defer tables.Close()
 
 	logger.Info("start database coping")
 
@@ -145,6 +146,9 @@ func Execute(ctx context.Context) error {
 			}
 			tableLogger.With("elapsed", time.Since(startCopyAt)).Info("table copied successful")
 		}
+	}
+	if err := tables.Err(); err != nil {
+		return errors.Wrap(err, "tables.rows")
 	}
 	logger.With("elapsed", time.Since(startAt)).Info("database copied successful")
 	return nil
