@@ -1,9 +1,10 @@
 package config
 
 import (
-	"github.com/goccy/go-yaml"
 	"io"
 	"os"
+
+	"github.com/goccy/go-yaml"
 )
 
 func Load(path string) (*Config, error) {
@@ -19,5 +20,10 @@ func Load(path string) (*Config, error) {
 	}
 	configData = os.ExpandEnv(configData)
 	cfg := Config{}
-	return &cfg, yaml.Unmarshal([]byte(configData), &cfg)
+	if err := yaml.Unmarshal([]byte(configData), &cfg); err != nil {
+		return nil, err
+	}
+	cfg.Source.Normalize()
+	cfg.Destination.Normalize()
+	return &cfg, nil
 }

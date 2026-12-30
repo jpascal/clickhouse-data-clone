@@ -4,12 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
+	"time"
+
 	intConfig "github.com/jpascal/clickhouse-data-clone/internal/config"
 	"github.com/jpascal/clickhouse-data-clone/internal/logging"
 	"github.com/jpascal/clickhouse-data-clone/internal/modules"
 	"github.com/pkg/errors"
-	"slices"
-	"time"
 )
 
 const tableSQL = `SELECT DISTINCT table_name, table_type FROM information_schema.tables where table_catalog = '%s' ORDER BY table_name ASC`
@@ -43,7 +44,7 @@ func Execute(ctx context.Context) error {
 		return errors.Wrap(err, "destination")
 	}
 
-	tables, err := source.Query(ctx, fmt.Sprintf(tableSQL, config.Source.Name))
+	tables, err := source.QueryContext(ctx, fmt.Sprintf(tableSQL, config.Source.Name))
 	if err != nil {
 		return errors.Wrap(err, "source.tables")
 	}
@@ -71,23 +72,23 @@ func Execute(ctx context.Context) error {
 
 		if config.Recreate {
 			tableLogger.Info("re-create table")
-			row := source.QueryRow(ctx, fmt.Sprintf(`SHOW CREATE TABLE %s.%s`, config.Source.Name, table.Name))
+			row := source.QueryRowContext(ctx, fmt.Sprintf(`SHOW CREATE TABLE %s.%s`, config.Source.Name, table.Name))
 			var ddl string
 			if err = row.Scan(&ddl); err != nil {
 				return errors.Wrap(err, "source.ddl")
 			}
-			err = destination.Exec(ctx, fmt.Sprintf("DROP TABLE IF EXISTS %s.%s", config.Destination.Name, table.Name))
+			_, err = destination.ExecContext(ctx, fmt.Sprintf("DROP TABLE IF EXISTS %s.%s", config.Destination.Name, table.Name))
 			if !errors.Is(err, sql.ErrNoRows) && err != nil {
 				return errors.Wrap(err, "destination.drop")
 			}
-			err = destination.Exec(ctx, ddl)
+			_, err = destination.ExecContext(ctx, ddl)
 			if !errors.Is(err, sql.ErrNoRows) && err != nil {
 				return errors.Wrap(err, "destination.create")
 			}
 		}
 		if config.Truncate && table.Type == BaseTable {
 			tableLogger.Info("truncate table")
-			err = destination.Exec(ctx, fmt.Sprintf("TRUNCATE TABLE %s.%s", config.Destination.Name, table.Name))
+			_, err = destination.ExecContext(ctx, fmt.Sprintf("TRUNCATE TABLE %s.%s", config.Destination.Name, table.Name))
 			if !errors.Is(err, sql.ErrNoRows) && err != nil {
 				return errors.Wrap(err, "destination.truncate")
 			}
@@ -96,9 +97,24 @@ func Execute(ctx context.Context) error {
 		if table.Type == BaseTable {
 			startCopyAt := time.Now()
 			tableLogger.Info("start table coping")
-			if filter, ok := config.Tables.Filters[table.Name]; ok {
+			var filter string
+			if f, ok := config.Tables.Filters[table.Name]; ok {
+				filter = string(f)
+			}
+			switch {
+			case isHTTPDatabase(config.Destination):
+				if !isHTTPDatabase(config.Source) {
+					return errors.New("http(s) destination requires http(s) source")
+				}
+				if filter != "" {
+					tableLogger.Info("start table coping data by filter via http")
+				} else {
+					tableLogger.Info("start table coping all data via http")
+				}
+				err = copyTableHTTP(ctx, config, table.Name, filter)
+			case filter != "":
 				tableLogger.Info("start table coping data by filter")
-				err = source.Exec(ctx, fmt.Sprintf(insertWithFilterSQL,
+				_, err = source.ExecContext(ctx, fmt.Sprintf(insertWithFilterSQL,
 					config.Destination.Host,
 					config.Destination.Name,
 					table.Name,
@@ -108,9 +124,9 @@ func Execute(ctx context.Context) error {
 					table.Name,
 					filter,
 				))
-			} else {
+			default:
 				tableLogger.Info("start table coping all data")
-				err = source.Exec(ctx, fmt.Sprintf(insertSQL,
+				_, err = source.ExecContext(ctx, fmt.Sprintf(insertSQL,
 					config.Destination.Host,
 					config.Destination.Name,
 					table.Name,

@@ -1,4 +1,4 @@
-FROM golang:1.21 AS backend
+FROM golang:1.27.3 AS backend
 
 WORKDIR /builder
 COPY ./ /builder
