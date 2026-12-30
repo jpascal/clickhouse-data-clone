@@ -1,17 +1,39 @@
+# Пример конфигурации clickhouse-data-clone.
+# Копируется в config.yaml; поддерживается подстановка переменных окружения: ${VAR}.
+# База данных на приёмнике должна существовать заранее.
+
 source:
   name: <database>
   user: <user>
   password: <password>
+  # host:port — нативный протокол; также поддерживаются:
+  # tcp://host:9000, tls://host:9440, http://host:8123, https://host:443
   host: <host:port>
+
 destination:
   name: <database>
   user: <user>
   password: <password>
+  # Для http:// и https:// данные копируются через HTTP API ClickHouse.
+  # В этом случае source.host тоже должен быть http:// или https://.
   host: <host:port>
+
+# Пересоздать таблицы на приёмнике по DDL источника (DROP + CREATE).
+# Внимание: удаляет существующие таблицы в базе-приёмнике.
 recreate: true
-#truncate: true
+
+# Очистить таблицы приёмника перед копированием данных.
+#truncate: false
+
 #tables:
+#  # Продолжать копирование остальных таблиц при ошибке вставки данных.
+#  force: false
+#  # Копировать только перечисленные таблицы (пусто — все таблицы БД).
+#  only:
+#    - table_name
+#  # Пропустить перечисленные таблицы.
+#  skip:
+#    - table_to_skip
+#  # WHERE-условие для копирования части строк конкретной таблицы.
 #  filters:
-#    TestFact: # WHERE condition for records to copy
-#  skip: #[TableName,...]
-#  only: #[TableName,...]
+#    table_name: "created_at >= now() - INTERVAL 7 DAY"

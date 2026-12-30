@@ -64,6 +64,7 @@ func Execute(ctx context.Context) error {
 
 		if slices.Contains(config.Tables.Skip, table.Name) {
 			tableLogger.Warn("skip table")
+			continue
 		}
 
 		if len(config.Tables.Only) > 0 && !slices.Contains(config.Tables.Only, table.Name) {
